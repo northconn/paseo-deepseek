@@ -160,6 +160,23 @@ test("a message that starts before its receipt still gets its result", async () 
   await connection.close();
 });
 
+test("the agent-messaging toggle is offered and applies on the next start", async () => {
+  const { connection, events, next } = await start();
+  await open(connection, "s10");
+  const config = await next((event) => event.type === "session.config" && event.sessionId === "s10");
+  assert.deepEqual(config.config.controls.map((control: any) => [control.type, control.key, control.defaultValue]), [["toggle", "dshAgentMessaging", false]]);
+  assert.equal(config.config.providerOptions.dshAgentMessaging, false);
+  await prompt(connection, "s10", "c1", "MESSAGING");
+  assert.match((await next((event) => reply(event, "s10"))).item.text, /messaging=off/);
+  await next((event) => event.type === "session.turn" && event.state === "completed");
+  await connection.send({ type: "session.configure", requestId: "cfg", sessionId: "s10", changes: { providerOptions: { dshAgentMessaging: true } } } as never);
+  await next((event) => event.type === "request.completed" && event.requestId === "cfg");
+  const mark = events.length;
+  await prompt(connection, "s10", "c2", "MESSAGING again");
+  assert.match((await next((event) => reply(event, "s10"), mark)).item.text, /messaging=on/);
+  await connection.close();
+});
+
 test("a wrong SDK server is refused", async () => {
   const { connection, next } = await start({ FAKE_DSH_NAME: "something-else" });
   await open(connection, "s5");

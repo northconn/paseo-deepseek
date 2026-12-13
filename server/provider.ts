@@ -277,6 +277,16 @@ class DeepSeekConnection implements ProviderConnection {
       models: [],
       modes: MODES,
       thinkingOptions: [],
+      controls: [
+        {
+          type: "toggle",
+          key: AGENT_MESSAGING_OPTION,
+          label: "dsh agent messaging",
+          description: "Keep dsh's wait_agent, send_message and list_agents tools. An agent waiting on wait_agent cannot take your messages. Applies when the agent is next idle.",
+          icon: "MessagesSquare",
+          defaultValue: false,
+        },
+      ],
       providerOptions: { [AGENT_MESSAGING_OPTION]: agentMessaging(root) },
     };
   }

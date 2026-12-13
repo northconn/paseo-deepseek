@@ -22,7 +22,7 @@ Install DeepSeek Harness and sign it in (`dsh` must be on the daemon's `PATH`, o
 - **Modes** map to dsh's permission presets: Ask (`workspace-write`), Read only, and Full access (`danger-full-access`, no approvals). dsh's approval requests and questions appear as Paseo permission prompts. A provider-level `DSH_PERMISSION_MODE` in its `env` sets the default mode.
 - **System instructions** from Paseo and other plugins are appended to dsh's persona. If dsh's configuration cannot be read, the session does not start rather than running without them.
 - **MCP servers** attached by Paseo or plugins are passed to dsh over stdio or streamable HTTP. Header and environment values travel as process variables, never written to disk. dsh has no SSE transport, so SSE servers are skipped.
-- **Agent messaging.** dsh's own `wait_agent`, `send_message` and `list_agents` tools are switched off by default, because an agent waiting on `wait_agent` holds its turn open and cannot take your messages. Set the provider option `dshAgentMessaging` to `true` to keep them.
+- **Agent messaging.** dsh's own `wait_agent`, `send_message` and `list_agents` tools are switched off by default, because an agent waiting on `wait_agent` holds its turn open and cannot take your messages. Turn on **dsh agent messaging** in an agent's composer controls to keep them.
 - Model, reasoning effort and mode changes apply when the agent is next idle (dsh reads them at start).
 
 ## Usage

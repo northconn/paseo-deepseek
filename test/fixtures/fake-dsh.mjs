@@ -59,7 +59,8 @@ async function run(sessionId, messageId, text) {
   if (text.includes("SLEEP")) await new Promise((resolve) => setTimeout(resolve, 30_000));
   const mode = process.env.DSH_PERMISSION_MODE;
   const prompt = patch.includes("id: system-prompt") ? "yes" : "no";
-  emit(sessionId, "assistant/message", { message: { id: `a${seq}`, content: [{ type: "text", text: `echo: ${text} mode=${mode} prompt=${prompt}${extra}` }] }, usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 90 } });
+  const messaging = patch.includes("id: tool-subagent-control") ? "off" : "on";
+  emit(sessionId, "assistant/message", { message: { id: `a${seq}`, content: [{ type: "text", text: `echo: ${text} mode=${mode} prompt=${prompt}${extra}${text.includes("MESSAGING") ? ` messaging=${messaging}` : ""}` }] }, usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 90 } });
   emit(sessionId, "turn/end", { reason: { kind: "completed" } });
   send({ jsonrpc: "2.0", method: "session.status", params: { sessionId, status: "idle" } });
 }
