@@ -1,0 +1,17 @@
+{
+  "id": "paseo-deepseek",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.21.1"
+  },
+  "name": "DeepSeek (dsh SDK)",
+  "description": "DeepSeek Harness as a Paseo provider over its SDK protocol: messages while the agent works, sub-agents in Paseo, system instructions delivered",
+  "build": [
+    [
+      "npm",
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts"
+    ]
+  ]
+}
