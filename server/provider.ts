@@ -90,6 +90,17 @@ interface RootSession {
   titles: Map<string, string>;
   /** Sub-agent tool calls per parent dsh session, oldest first, waiting for their child to start. */
   spawning: Map<string, { callId: string; description?: string }[]>;
+  /**
+   * Messages dsh accepted for the root session but has not started yet, by dsh message id. dsh
+   * keeps them only in the running process: they are sent again after a restart.
+   */
+  queued: Map<string, QueuedPrompt>;
+}
+
+interface QueuedPrompt {
+  clientMessageId: string;
+  delivery: "auto" | "steer";
+  contentBlocks: Record<string, unknown>[];
 }
 
 export function createProvider(deps: ProviderDeps): ProviderRegistration {
@@ -231,6 +242,7 @@ class DeepSeekConnection implements ProviderConnection {
       nodes: new Map(),
       titles: new Map(),
       spawning: new Map(),
+      queued: new Map(),
     };
     const node: SessionNode = { paseoId: input.sessionId, dshId, root, mapper: new TimelineMapper({ sessionId: input.sessionId, dshSessionId: dshId }) };
     root.nodes.set(dshId, node);
@@ -343,6 +355,9 @@ class DeepSeekConnection implements ProviderConnection {
       if (contentBlocks.length === 0) return fail("the message is empty");
       const receipt = await runtime.request<{ messageId: string }>("session/prompt", { sessionId: node.dshId, contentBlocks });
       node.root.stored = true;
+      if (node.dshId === node.root.dshId) {
+        node.root.queued.set(receipt.messageId, { clientMessageId: prompt.clientMessageId, delivery: prompt.delivery, contentBlocks });
+      }
       // dsh's SDK cannot add input to a running turn: it queues the message and starts it the moment
       // the turn ends. Paseo accepts a steer only against the running turn, so a steer is
       // acknowledged there as soon as dsh has queued it; otherwise Paseo would wait out the whole
@@ -406,6 +421,7 @@ class DeepSeekConnection implements ProviderConnection {
     }
     root.runtime = runtime;
     this.deps.log("runtime.started", { sessionId: root.paseoId, mcpServers: mcp.rows.length, systemPrompt: systemPrompt ? systemPrompt.length : 0 });
+    await this.redeliver(root, runtime);
     return runtime;
   }
 
@@ -446,6 +462,27 @@ class DeepSeekConnection implements ProviderConnection {
     // dsh's SDK has no cancel: stopping the process abandons the turn (and its in-process
     // sub-agents); the next prompt resumes the session in a new process.
     await this.stopRuntime(node.root);
+    // Messages Paseo already counts as delivered run next, as they would have without the stop.
+    if (node.root.queued.size > 0) void this.ensureRuntime(node.root).catch(() => undefined);
+  }
+
+  /** Sends again, in order, the messages the previous process accepted but never started. */
+  private async redeliver(root: RootSession, runtime: DshRuntime): Promise<void> {
+    if (root.queued.size === 0) return;
+    const queued = [...root.queued.values()];
+    root.queued.clear();
+    const node = root.nodes.get(root.dshId)!;
+    for (const prompt of queued) {
+      try {
+        const receipt = await runtime.request<{ messageId: string }>("session/prompt", { sessionId: root.dshId, contentBlocks: prompt.contentBlocks });
+        root.queued.set(receipt.messageId, prompt);
+        // Paseo already has these prompts' results; only the user message is still to come.
+        node.mapper.expectPrompt(receipt.messageId, { clientMessageId: prompt.clientMessageId, delivery: prompt.delivery, acknowledged: true });
+      } catch (error) {
+        this.emit({ type: "timeline.item", sessionId: root.paseoId, item: { type: "error", id: `error:${randomUUID()}`, message: describe(error, "A queued message could not be sent again after the restart").message } });
+      }
+    }
+    this.deps.log("queue.redelivered", { sessionId: root.paseoId, count: queued.length });
   }
 
   // --- configuration -------------------------------------------------------------------------
@@ -503,6 +540,10 @@ class DeepSeekConnection implements ProviderConnection {
     }
     const node = root.nodes.get(dshId);
     if (!node) return;
+    if (event.type === "user/message" && dshId === root.dshId) {
+      const id = (event.data as { id?: unknown } | undefined)?.id;
+      if (typeof id === "string") root.queued.delete(id);
+    }
     if (event.type === "tool/call") {
       const data = (event.data ?? {}) as { name?: unknown; callId?: unknown; arguments?: unknown };
       if ((data.name === "subagent" || data.name === "subagent_fork") && typeof data.callId === "string") {

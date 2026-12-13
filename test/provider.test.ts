@@ -129,6 +129,26 @@ test("a steer during a turn is acknowledged against that turn at once, and sent 
   await connection.close();
 });
 
+test("messages queued behind an interrupted turn still run, once", async () => {
+  const { connection, events, next } = await start();
+  await open(connection, "s9");
+  await next((event) => event.type === "session.ready");
+  await prompt(connection, "s9", "c1", "SLEEP");
+  await next((event) => event.type === "session.turn" && event.state === "started");
+  await connection.send({ type: "session.prompt", sessionId: "s9", prompt: { clientMessageId: "c2", delivery: "steer", input: { type: "message", content: [{ type: "text", text: "queued one" }] } } });
+  await next((event) => event.type === "session.prompt_result" && event.clientMessageId === "c2");
+  await connection.send({ type: "session.interrupt", requestId: "i9", sessionId: "s9" });
+  await next((event) => event.type === "request.completed" && event.requestId === "i9");
+  const ran = await next((event) => reply(event, "s9") && /queued one/.test(event.item.text));
+  assert.match(ran.item.text, /echo: queued one/);
+  const user = events.find((event: any) => event.type === "timeline.item" && event.item.type === "user_message" && event.item.text === "queued one") as any;
+  assert.equal(user.item.clientMessageId, "c2");
+  assert.equal(events.filter((event: any) => event.type === "session.prompt_result" && event.clientMessageId === "c2").length, 1);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(events.filter((event: any) => reply(event, "s9") && /queued one/.test(event.item.text)).length, 1);
+  await connection.close();
+});
+
 test("a message that starts before its receipt still gets its result", async () => {
   const { connection, next } = await start();
   await open(connection, "s8");
