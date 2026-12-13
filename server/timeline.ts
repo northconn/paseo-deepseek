@@ -46,6 +46,8 @@ type ToolState = { name: string; input: Record<string, unknown>; mcp?: { server:
 export class TimelineMapper {
   private readonly options: TimelineMapperOptions;
   private turnId: string | null = null;
+  /** The running turn has shown its input; until then a prompt's receipt may be that very input. */
+  private turnClaimed = false;
   private turnUsage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
   private model: string | undefined;
   private readonly tools = new Map<string, ToolState>();
@@ -71,13 +73,18 @@ export class TimelineMapper {
    */
   expectPrompt(messageId: string, prompt: PendingPrompt): ProviderEvent[] {
     const turnId = this.seen.get(messageId);
-    if (turnId === undefined) {
-      this.pending.set(messageId, prompt);
-      return [];
+    if (turnId !== undefined) {
+      // dsh already started this message: it began that turn.
+      this.seen.delete(messageId);
+      return prompt.acknowledged ? [] : [this.promptResult(prompt, turnId)];
     }
-    this.seen.delete(messageId);
-    if (prompt.acknowledged) return [];
-    return [this.promptResult(prompt, turnId)];
+    this.pending.set(messageId, prompt);
+    // dsh is mid-turn: the message runs right after this turn, so it is acknowledged against it.
+    if (!prompt.acknowledged && this.turnId && this.turnClaimed && !this.options.replay) {
+      prompt.acknowledged = true;
+      return [this.promptResult({ ...prompt, delivery: "steer" }, this.turnId)];
+    }
+    return [];
   }
 
   private promptResult(prompt: PendingPrompt, turnId: string): ProviderEvent {
@@ -104,7 +111,31 @@ export class TimelineMapper {
     }];
   }
 
+  /**
+   * Prompts dsh accepted but has not started are queued behind the running turn. Paseo waits for
+   * each prompt's result before it follows a turn, so they are acknowledged against that turn.
+   */
+  private acknowledgeWaiting(): ProviderEvent[] {
+    if (this.options.replay || !this.turnId) return [];
+    const out: ProviderEvent[] = [];
+    for (const prompt of this.pending.values()) {
+      if (prompt.acknowledged) continue;
+      prompt.acknowledged = true;
+      out.push(this.promptResult({ ...prompt, delivery: "steer" }, this.turnId));
+    }
+    return out;
+  }
+
   map(event: DshEvent): ProviderEvent[] {
+    const out = this.mapEvent(event);
+    if (event.type === "turn/start" || event.type === "turn/end") this.turnClaimed = false;
+    else if (event.type === "user/message" || event.type === "assistant/message" || event.type === "tool/call") this.turnClaimed = true;
+    // Once the turn shows its input, what is still pending waits behind it.
+    if (this.turnClaimed) out.push(...this.acknowledgeWaiting());
+    return out;
+  }
+
+  private mapEvent(event: DshEvent): ProviderEvent[] {
     const data = (event.data ?? {}) as Record<string, any>;
     switch (event.type) {
       case "model/selection":

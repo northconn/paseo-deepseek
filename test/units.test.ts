@@ -115,3 +115,50 @@ test("question answers and content blocks", () => {
   assert.equal(defaultMode({ DSH_PERMISSION_MODE: "danger-full-access" }), "danger-full-access");
   assert.equal(defaultMode({ DSH_PERMISSION_MODE: "bogus" }), "workspace-write");
 });
+
+test("a prompt waiting behind a turn dsh started on its own is acknowledged against that turn, once", () => {
+  const mapper = new TimelineMapper({ sessionId: "s", dshSessionId: "d" });
+  const results = (events: any[]) => events.filter((event) => event.type === "session.prompt_result");
+  // Paseo sends while dsh is between turns; dsh starts a turn with an older queued message first.
+  assert.deepEqual(mapper.expectPrompt("mine", { clientMessageId: "c-mine", delivery: "auto" }), []);
+  const turn2 = [
+    { type: "turn/start", data: { turn: 2 } },
+    { type: "user/message", data: { id: "older", content: "older message", source: { kind: "user" } } },
+    { type: "assistant/message", data: { message: { id: "a", content: [{ type: "text", text: "x" }] } } },
+    { type: "turn/end", data: { reason: { kind: "completed" } } },
+  ].flatMap((event) => mapper.map(event));
+  assert.deepEqual(results(turn2).map((event) => [event.clientMessageId, event.result]), [["c-mine", { type: "steer", turnId: "d:2" }]]);
+  const turn3 = [
+    { type: "turn/start", data: { turn: 3 } },
+    { type: "user/message", data: { id: "mine", content: "my message", source: { kind: "user" } } },
+  ].flatMap((event) => mapper.map(event));
+  assert.deepEqual(results(turn3), []);
+  const user = turn3.find((event: any) => event.type === "timeline.item") as any;
+  assert.equal(user.item.clientMessageId, "c-mine");
+});
+
+test("a receipt that arrives after its turn started but before its message is that turn's own prompt", () => {
+  const mapper = new TimelineMapper({ sessionId: "s", dshSessionId: "d" });
+  mapper.map({ type: "turn/start", data: { turn: 1 } });
+  assert.deepEqual(mapper.expectPrompt("m1", { clientMessageId: "c1", delivery: "auto" }), []);
+  const events = mapper.map({ type: "user/message", data: { id: "m1", content: "hi", source: { kind: "user" } } });
+  const result = events.find((event: any) => event.type === "session.prompt_result") as any;
+  assert.deepEqual(result.result, { type: "turn", turnId: "d:1" });
+  // Once the turn shows its input, a new receipt waits behind it.
+  const later = mapper.expectPrompt("m2", { clientMessageId: "c2", delivery: "auto" }) as any[];
+  assert.deepEqual(later[0].result, { type: "steer", turnId: "d:1" });
+});
+
+test("housekeeping events before a turn shows its input do not acknowledge waiting prompts", () => {
+  const mapper = new TimelineMapper({ sessionId: "s", dshSessionId: "d" });
+  mapper.expectPrompt("m1", { clientMessageId: "c1", delivery: "auto" });
+  const early = [
+    { type: "turn/start", data: { turn: 1 } },
+    { type: "agent/inbox/spliced", data: {} },
+    { type: "step/start", data: {} },
+    { type: "request/header", data: {} },
+  ].flatMap((event) => mapper.map(event));
+  assert.deepEqual(early.filter((event) => event.type === "session.prompt_result"), []);
+  const own = mapper.map({ type: "user/message", data: { id: "m1", content: "hi", source: { kind: "user" } } });
+  assert.deepEqual((own.find((event: any) => event.type === "session.prompt_result") as any).result, { type: "turn", turnId: "d:1" });
+});

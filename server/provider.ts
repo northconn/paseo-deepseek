@@ -360,6 +360,13 @@ class DeepSeekConnection implements ProviderConnection {
     if (!node) return fail("the session is not open");
     if (prompt.input.type !== "message") return fail("DeepSeek Harness commands are not supported yet");
     try {
+      // A configuration change waits for idle; dsh's idle status can trail the turn's end, so a
+      // message right after the turn applies the pending restart first when no turn is running.
+      const root = node.root;
+      if (root.restartPending && root.runtime && [...root.nodes.values()].every((each) => !each.mapper.currentTurnId)) {
+        root.restartPending = false;
+        await this.stopRuntime(root);
+      }
       const runtime = await this.ensureRuntime(node.root);
       const contentBlocks = toContentBlocks(prompt.input.content);
       if (contentBlocks.length === 0) return fail("the message is empty");
@@ -369,12 +376,9 @@ class DeepSeekConnection implements ProviderConnection {
         node.root.queued.set(receipt.messageId, { clientMessageId: prompt.clientMessageId, delivery: prompt.delivery, contentBlocks });
       }
       // dsh's SDK cannot add input to a running turn: it queues the message and starts it the moment
-      // the turn ends. Paseo accepts a steer only against the running turn, so a steer is
-      // acknowledged there as soon as dsh has queued it; otherwise Paseo would wait out the whole
-      // turn, then judge the message undelivered and send it again.
-      const active = prompt.delivery === "steer" ? node.mapper.currentTurnId : null;
-      for (const event of node.mapper.expectPrompt(receipt.messageId, { clientMessageId: prompt.clientMessageId, delivery: prompt.delivery, acknowledged: active !== null })) this.emit(event);
-      if (active) this.emit({ type: "session.prompt_result", sessionId, clientMessageId: prompt.clientMessageId, result: { type: "steer", turnId: active } });
+      // the turn ends. Paseo waits for a prompt's result before it follows the turn, so a message
+      // that arrives mid-turn is acknowledged against the running turn as soon as dsh has queued it.
+      for (const event of node.mapper.expectPrompt(receipt.messageId, { clientMessageId: prompt.clientMessageId, delivery: prompt.delivery })) this.emit(event);
     } catch (error) {
       fail(describe(error, "DeepSeek Harness did not accept the message").message);
     }

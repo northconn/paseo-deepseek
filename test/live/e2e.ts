@@ -89,13 +89,15 @@ let mark = events.length;
 await connection.send({ type: "session.prompt", sessionId, prompt: { clientMessageId: "m1", delivery: "auto", input: { type: "message", content: [{ type: "text", text: "Use the bash tool to run exactly `sleep 15`, then reply DONE plus every marker word other messages gave you." }] } } });
 await sleep(7_000);
 await connection.send({ type: "session.prompt", sessionId, prompt: { clientMessageId: "m2", delivery: "steer", input: { type: "message", content: [{ type: "text", text: "Marker MID-4242: include it in your reply." }] } } });
-await waitFor((e) => e.type === "session.prompt_result" && e.clientMessageId === "m2", 120_000, mark);
-await sleep(4_000);
-await waitFor((e) => e.type === "session.turn" && e.sessionId === sessionId && e.state === "completed" && events.slice(mark).some((x: any) => x.type === "session.prompt_result" && x.clientMessageId === "m2"), 180_000, mark);
+const m2Ack = await waitFor((e) => e.type === "session.prompt_result" && e.clientMessageId === "m2", 120_000, mark);
+results.midTurnAckSeconds = String(((Date.now() - t0) / 1000).toFixed(1)) + `s (${m2Ack.result.type})`;
+const m2User = await waitFor((e) => e.type === "timeline.item" && e.item.type === "user_message" && e.item.clientMessageId === "m2", 180_000, mark);
+await waitFor((e) => e.type === "session.turn" && e.sessionId === sessionId && e.state === "completed", 180_000, events.indexOf(m2User));
 const text1 = replyText(sessionId, mark);
 results.systemPrompt = /PINEAPPLE-77/.test(text1);
 results.messageWhileWorking = /MID-4242/.test(text1);
 results.optimisticMessagesReplaced = events.slice(mark).filter((e: any) => e.type === "timeline.item" && e.item.type === "user_message" && e.item.clientMessageId).length === 2;
+results.firstPromptResult = (events.find((e: any) => e.type === "session.prompt_result" && e.clientMessageId === "m1") as any)?.result.type;
 
 // 4. a sub-agent, and a message to the parent while it runs
 mark = events.length;

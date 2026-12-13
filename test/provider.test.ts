@@ -149,6 +149,21 @@ test("messages queued behind an interrupted turn still run, once", async () => {
   await connection.close();
 });
 
+test("an ordinary message during a turn is acknowledged against that turn at once", async () => {
+  const { connection, next } = await start();
+  await open(connection, "s11");
+  await next((event) => event.type === "session.ready");
+  await prompt(connection, "s11", "c1", "PAUSE first");
+  const started = await next((event) => event.type === "session.turn" && event.state === "started");
+  const sentAt = Date.now();
+  await prompt(connection, "s11", "c2", "plain second");
+  const ack = await next((event) => event.type === "session.prompt_result" && event.clientMessageId === "c2");
+  assert.deepEqual(ack.result, { type: "steer", turnId: started.turnId });
+  assert.ok(Date.now() - sentAt < 1_000);
+  await next((event) => reply(event, "s11") && /plain second/.test(event.item.text));
+  await connection.close();
+});
+
 test("a message that starts before its receipt still gets its result", async () => {
   const { connection, next } = await start();
   await open(connection, "s8");
