@@ -110,6 +110,36 @@ test("an interrupt stops the process, cancels the turn, and the next prompt resu
   await connection.close();
 });
 
+test("a steer during a turn is acknowledged against that turn at once, and sent only once", async () => {
+  const { connection, events, next } = await start();
+  await open(connection, "s7");
+  await next((event) => event.type === "session.ready");
+  await prompt(connection, "s7", "c1", "PAUSE first");
+  const started = await next((event) => event.type === "session.turn" && event.state === "started");
+  const sentAt = Date.now();
+  await connection.send({ type: "session.prompt", sessionId: "s7", prompt: { clientMessageId: "c2", delivery: "steer", input: { type: "message", content: [{ type: "text", text: "second" }] } } });
+  const ack = await next((event) => event.type === "session.prompt_result" && event.clientMessageId === "c2");
+  assert.deepEqual(ack.result, { type: "steer", turnId: started.turnId });
+  assert.ok(Date.now() - sentAt < 1_000, "acknowledged before the running turn ended");
+  const second = await next((event) => reply(event, "s7") && /second/.test(event.item.text));
+  assert.match(second.item.text, /echo: second/);
+  const user = events.find((event: any) => event.type === "timeline.item" && event.item.type === "user_message" && event.item.text === "second") as any;
+  assert.equal(user.item.clientMessageId, "c2");
+  assert.equal(events.filter((event: any) => event.type === "session.prompt_result" && event.clientMessageId === "c2").length, 1);
+  await connection.close();
+});
+
+test("a message that starts before its receipt still gets its result", async () => {
+  const { connection, next } = await start();
+  await open(connection, "s8");
+  await next((event) => event.type === "session.ready");
+  await prompt(connection, "s8", "c1", "RACE");
+  const result = await next((event) => event.type === "session.prompt_result" && event.clientMessageId === "c1");
+  assert.equal(result.result.type, "turn");
+  await next((event) => event.type === "session.turn" && event.state === "completed");
+  await connection.close();
+});
+
 test("a wrong SDK server is refused", async () => {
   const { connection, next } = await start({ FAKE_DSH_NAME: "something-else" });
   await open(connection, "s5");

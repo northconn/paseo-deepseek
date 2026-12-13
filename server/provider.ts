@@ -343,7 +343,13 @@ class DeepSeekConnection implements ProviderConnection {
       if (contentBlocks.length === 0) return fail("the message is empty");
       const receipt = await runtime.request<{ messageId: string }>("session/prompt", { sessionId: node.dshId, contentBlocks });
       node.root.stored = true;
-      node.mapper.expectPrompt(receipt.messageId, { clientMessageId: prompt.clientMessageId, delivery: prompt.delivery });
+      // dsh's SDK cannot add input to a running turn: it queues the message and starts it the moment
+      // the turn ends. Paseo accepts a steer only against the running turn, so a steer is
+      // acknowledged there as soon as dsh has queued it; otherwise Paseo would wait out the whole
+      // turn, then judge the message undelivered and send it again.
+      const active = prompt.delivery === "steer" ? node.mapper.currentTurnId : null;
+      for (const event of node.mapper.expectPrompt(receipt.messageId, { clientMessageId: prompt.clientMessageId, delivery: prompt.delivery, acknowledged: active !== null })) this.emit(event);
+      if (active) this.emit({ type: "session.prompt_result", sessionId, clientMessageId: prompt.clientMessageId, result: { type: "steer", turnId: active } });
     } catch (error) {
       fail(describe(error, "DeepSeek Harness did not accept the message").message);
     }

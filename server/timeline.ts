@@ -24,7 +24,11 @@ export interface DshEvent {
 export interface PendingPrompt {
   clientMessageId: string;
   delivery: "auto" | "steer";
+  /** Paseo already has this prompt's result (a steer acknowledged against the running turn). */
+  acknowledged?: boolean;
 }
+
+const SEEN_LIMIT = 64;
 
 const MAX_TOOL_OUTPUT = 64 * 1024;
 
@@ -47,6 +51,8 @@ export class TimelineMapper {
   private readonly tools = new Map<string, ToolState>();
   /** dsh message id of a queued prompt → the Paseo prompt that sent it. */
   private readonly pending = new Map<string, PendingPrompt>();
+  /** User messages dsh started before their receipt reached us: dsh message id → turn id. */
+  private readonly seen = new Map<string, string>();
   private readonly todoId: string;
 
   constructor(options: TimelineMapperOptions) {
@@ -58,9 +64,29 @@ export class TimelineMapper {
     return this.turnId;
   }
 
-  /** Links a dsh prompt receipt to the Paseo prompt, so its user message replaces the optimistic one. */
-  expectPrompt(messageId: string, prompt: PendingPrompt): void {
-    this.pending.set(messageId, prompt);
+  /**
+   * Links a dsh prompt receipt to the Paseo prompt, so its user message replaces the optimistic one
+   * and Paseo gets the prompt's result. When dsh already started the message (its event outran the
+   * receipt), the result is returned at once.
+   */
+  expectPrompt(messageId: string, prompt: PendingPrompt): ProviderEvent[] {
+    const turnId = this.seen.get(messageId);
+    if (turnId === undefined) {
+      this.pending.set(messageId, prompt);
+      return [];
+    }
+    this.seen.delete(messageId);
+    if (prompt.acknowledged) return [];
+    return [this.promptResult(prompt, turnId)];
+  }
+
+  private promptResult(prompt: PendingPrompt, turnId: string): ProviderEvent {
+    return {
+      type: "session.prompt_result",
+      sessionId: this.options.sessionId,
+      clientMessageId: prompt.clientMessageId,
+      result: prompt.delivery === "steer" ? { type: "steer", turnId } : { type: "turn", turnId },
+    };
   }
 
   /** Ends an open turn that dsh will never close, for example after the process was stopped. */
@@ -163,14 +189,11 @@ export class TimelineMapper {
         ...(messageId ? { messageId } : {}),
         ...(pending ? { clientMessageId: pending.clientMessageId } : {}),
       })];
-      if (pending && !this.options.replay) {
-        const turnId = this.turnId ?? `${this.options.dshSessionId}:${event.seq}`;
-        out.push({
-          type: "session.prompt_result",
-          sessionId: this.options.sessionId,
-          clientMessageId: pending.clientMessageId,
-          result: pending.delivery === "steer" ? { type: "steer", turnId } : { type: "turn", turnId },
-        });
+      const turnId = this.turnId ?? `${this.options.dshSessionId}:${event.seq}`;
+      if (pending && !pending.acknowledged && !this.options.replay) out.push(this.promptResult(pending, turnId));
+      if (!pending && messageId && !this.options.replay) {
+        this.seen.set(messageId, turnId);
+        if (this.seen.size > SEEN_LIMIT) this.seen.delete(this.seen.keys().next().value!);
       }
       return out;
     }

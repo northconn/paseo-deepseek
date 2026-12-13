@@ -24,6 +24,22 @@ const ask = (method, params) => new Promise((resolve) => {
   send({ jsonrpc: "2.0", id, method, params });
 });
 let turn = 0;
+let busy = false;
+const queue = [];
+
+function enqueue(sessionId, messageId, text) {
+  queue.push({ sessionId, messageId, text });
+  if (!busy) void drain();
+}
+
+async function drain() {
+  busy = true;
+  while (queue.length > 0) {
+    const next = queue.shift();
+    await run(next.sessionId, next.messageId, next.text);
+  }
+  busy = false;
+}
 
 async function run(sessionId, messageId, text) {
   send({ jsonrpc: "2.0", method: "session.status", params: { sessionId, status: "running" } });
@@ -39,6 +55,7 @@ async function run(sessionId, messageId, text) {
     const result = await ask("user-question/ask", { requestId: "q1", sessionId, questions: [{ id: "color", question: "Which color?", options: [{ label: "Red" }, { label: "Blue" }] }] });
     extra = ` answers=${JSON.stringify(result)}`;
   }
+  if (text.includes("PAUSE")) await new Promise((resolve) => setTimeout(resolve, 1_500));
   if (text.includes("SLEEP")) await new Promise((resolve) => setTimeout(resolve, 30_000));
   const mode = process.env.DSH_PERMISSION_MODE;
   const prompt = patch.includes("id: system-prompt") ? "yes" : "no";
@@ -60,9 +77,17 @@ lines.on("line", (line) => {
   if (method === "session/resume") return send({ jsonrpc: "2.0", id, result: {} });
   if (method === "session/prompt") {
     const messageId = `m${nextId++}`;
-    send({ jsonrpc: "2.0", id, result: { messageId } });
     const text = params.contentBlocks.map((block) => block.text ?? "").join("");
-    setTimeout(() => void run(params.sessionId, messageId, text), 10);
+    if (text.includes("RACE") && !busy) {
+      // The message starts before its receipt is sent.
+      busy = true;
+      const done = run(params.sessionId, messageId, text);
+      setTimeout(() => send({ jsonrpc: "2.0", id, result: { messageId } }), 50);
+      void done.then(() => { busy = false; if (queue.length) void drain(); });
+      return;
+    }
+    send({ jsonrpc: "2.0", id, result: { messageId } });
+    setTimeout(() => enqueue(params.sessionId, messageId, text), 10);
     return;
   }
   send({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } });
