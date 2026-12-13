@@ -14,6 +14,7 @@ A Paseo provider plugin for [DeepSeek Harness](https://www.npmjs.com/package/@de
 | `server/timeline.ts` | dsh session events to Paseo timeline events |
 | `server/history.ts` | Reading stored dsh session logs |
 | `server/catalog.ts` | Models and reasoning efforts, read from dsh's ACP profile |
+| `server/usage.ts` | The usage entry: API balance and today's token use |
 
 ## Develop
 
@@ -29,4 +30,4 @@ Install for development with `paseo plugin install /absolute/path/to/paseo-deeps
 
 ## Licence
 
-MIT. Parts are adapted from the deepseek-harness plugin in [geoqiao/paseo-stuff](https://github.com/geoqiao/paseo-stuff); see [LICENSE](LICENSE).
+MIT. Parts (the startup patch, the balance request and the icon) are adapted from the deepseek-harness plugin in [geoqiao/paseo-stuff](https://github.com/geoqiao/paseo-stuff); see [LICENSE](LICENSE).

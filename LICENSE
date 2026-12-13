@@ -22,7 +22,7 @@ SOFTWARE.
 
 ---
 
-Parts of server/patch.ts and assets/icon.svg are adapted from the deepseek-harness
+Parts of server/patch.ts, server/usage.ts and assets/icon.svg are adapted from the deepseek-harness
 Paseo plugin (https://github.com/geoqiao/paseo-stuff), under this licence:
 
 Copyright (c) 2026 geoqiao

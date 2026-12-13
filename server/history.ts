@@ -72,12 +72,21 @@ const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
  * makes its piece undecodable, and that piece is joined with the next one and tried again.
  */
 export function decompressFrames(data: Buffer): string {
+  return decodeFrames(data).text;
+}
+
+/**
+ * Decodes whole frames from the start of `data`. `consumed` is the byte length of the frames
+ * decoded, so a reader can continue later from there; a torn final frame is left unconsumed.
+ */
+export function decodeFrames(data: Buffer): { text: string; consumed: number } {
   const starts: number[] = [];
   for (let at = data.indexOf(ZSTD_MAGIC); at >= 0; at = data.indexOf(ZSTD_MAGIC, at + 1)) starts.push(at);
-  if (starts.length === 0) return "";
+  if (starts.length === 0) return { text: "", consumed: 0 };
   const out: Buffer[] = [];
   let total = 0;
   let from = starts[0]!;
+  let consumed = 0;
   for (let index = 1; index <= starts.length; index++) {
     const to = index < starts.length ? starts[index]! : data.length;
     let decoded: Buffer;
@@ -91,8 +100,9 @@ export function decompressFrames(data: Buffer): string {
     if (total > MAX_LOG_BYTES) throw new Error("the session log is too large to replay");
     out.push(decoded);
     from = to;
+    consumed = to;
   }
-  return Buffer.concat(out).toString("utf8");
+  return { text: Buffer.concat(out).toString("utf8"), consumed };
 }
 
 /** Removes a stored session (only a session this plugin created for its own probe). */

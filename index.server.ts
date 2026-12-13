@@ -1,6 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 
 import { createProvider } from "./server/provider.ts";
+import { createUsageSource } from "./server/usage.ts";
 
 /** One JSON line per event: ids, counts and lengths only, never prompts, outputs or env values. */
 function log(event: string, fields: Record<string, unknown> = {}): void {
@@ -9,5 +10,6 @@ function log(event: string, fields: Record<string, unknown> = {}): void {
 
 export default function contribute(server: PluginServerContext) {
   server.registerProvider(createProvider({ log }));
+  server.registerUsageSource(createUsageSource());
   return () => {};
 }

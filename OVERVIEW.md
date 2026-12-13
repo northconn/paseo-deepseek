@@ -25,8 +25,15 @@ Install DeepSeek Harness and sign it in (`dsh` must be on the daemon's `PATH`, o
 - **Agent messaging.** dsh's own `wait_agent`, `send_message` and `list_agents` tools are switched off by default, because an agent waiting on `wait_agent` holds its turn open and cannot take your messages. Set the provider option `dshAgentMessaging` to `true` to keep them.
 - Model, reasoning effort and mode changes apply when the agent is next idle (dsh reads them at start).
 
+## Usage
+
+The plugin adds a DeepSeek entry to Paseo's usage view:
+
+- **Balance:** the API balance of the key dsh uses, read from `https://api.deepseek.com/user/balance`.
+- **Today:** input and output tokens, the share of input served from cache, and the number of model requests since local midnight, counted from dsh's session logs. This covers every dsh session in the same dsh home, including sub-agents and dsh used outside Paseo. DeepSeek has no usage API, so this is a token count, not a cost.
+
 ## Data and limits
 
-The plugin talks only to the local `dsh` process. It reads dsh's session logs under `DSH_HOME` (default `~/.dsh`) to replay history, and writes a temporary startup patch (mode 0600) that it removes when the process ends. dsh itself sends your conversation to the DeepSeek API it is configured for. Logs carry ids, counts and lengths only.
+The plugin talks to the local `dsh` process and, for the balance, to the DeepSeek API. It reads the API key the way dsh does (the `DEEPSEEK_API_KEY` variable, dsh's credential store, then `$DSH_HOME/.env`) and sends it only as the authorization of the balance request. It reads dsh's session logs under `DSH_HOME` (default `~/.dsh`) to replay history, and writes a temporary startup patch (mode 0600) that it removes when the process ends. dsh itself sends your conversation to the DeepSeek API it is configured for. Logs carry ids, counts and lengths only.
 
 Not yet supported: dsh slash commands, and steering a running turn (messages queue for the next turn instead).
